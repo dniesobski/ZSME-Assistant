@@ -26,12 +26,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.CalendarViewWeek
+import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -60,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,7 +101,10 @@ import com.example.ui.screens.SchoolCalendarScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubstitutionsScreen
 import com.example.ui.screens.TimetableScreen
+import com.example.ui.screens.sudoku.SudokuGameViewModel
+import com.example.ui.screens.sudoku.SudokuScreen
 import com.example.ui.theme.ZsmePlanTheme
+import kotlinx.coroutines.launch
 import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateInstallerBridge
 import com.example.update.InstallSessionEvent
@@ -184,6 +190,8 @@ fun ZsmeAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
+    val sudokuGameViewModel: SudokuGameViewModel = viewModel()
 
     val context = LocalContext.current
     var showInstallPermissionDialog by remember { mutableStateOf(false) }
@@ -299,6 +307,13 @@ fun ZsmeAppShell(
                 selectedIcon = Icons.Filled.CalendarViewWeek,
                 unselectedIcon = Icons.Outlined.CalendarViewWeek,
                 testTag = "nav_timetable"
+            ),
+            NavItem(
+                route = ZsmeRoute.Sudoku,
+                labelRes = R.string.nav_sudoku,
+                selectedIcon = Icons.Filled.GridOn,
+                unselectedIcon = Icons.Outlined.GridOn,
+                testTag = "nav_sudoku"
             ),
             NavItem(
                 route = ZsmeRoute.Messenger,
@@ -507,6 +522,17 @@ fun ZsmeAppShell(
                                         autoFillKey = null
                                     )
                                 )
+                            }
+                        )
+                    }
+
+                    composable<ZsmeRoute.Sudoku> {
+                        SudokuScreen(
+                            gameViewModel = sudokuGameViewModel,
+                            onShowSnackbar = { msg ->
+                                uiScope.launch {
+                                    snackbarHostState.showSnackbar(msg)
+                                }
                             }
                         )
                     }

@@ -1,0 +1,105 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) ||
+             (data[field] is string && data[field].size() <= 500);
+    }
+
+    function isValidOptionalSeconds(data, field) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= 1 && data[field] <= 86400);
+    }
+
+    function isValidSudokuRanking(data) {
+      return data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             isValidOptionalUrl(data, 'photoUrl') &&
+             data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 10000000 &&
+             data.gamesWon is int && data.gamesWon >= 0 && data.gamesWon <= 100000 &&
+             data.easyWins is int && data.easyWins >= 0 && data.easyWins <= 100000 &&
+             data.mediumWins is int && data.mediumWins >= 0 && data.mediumWins <= 100000 &&
+             data.hardWins is int && data.hardWins >= 0 && data.hardWins <= 100000 &&
+             data.gamesWon == data.easyWins + data.mediumWins + data.hardWins &&
+             isValidOptionalSeconds(data, 'bestEasySeconds') &&
+             isValidOptionalSeconds(data, 'bestMediumSeconds') &&
+             isValidOptionalSeconds(data, 'bestHardSeconds') &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Shared Sudoku Leaderboard (zero PII — public nickname & scores only)
+    match /sudoku_rankings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+
+      // Client queries MUST include .whereGreaterThanOrEqualTo("totalScore", 0)
+      allow list: if isSignedIn() && resource.data.totalScore >= 0;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'totalScore', 'gamesWon',
+                         'easyWins', 'mediumWins', 'hardWins', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'photoUrl', 'totalScore', 'gamesWon',
+                         'easyWins', 'mediumWins', 'hardWins',
+                         'bestEasySeconds', 'bestMediumSeconds', 'bestHardSeconds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().totalScore <= 100000 &&
+                       incoming().gamesWon <= 100 &&
+                       isValidSudokuRanking(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidSudokuRanking(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().totalScore >= existing().totalScore &&
+                       incoming().gamesWon >= existing().gamesWon &&
+                       incoming().easyWins >= existing().easyWins &&
+                       incoming().mediumWins >= existing().mediumWins &&
+                       incoming().hardWins >= existing().hardWins &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl', 'totalScore', 'gamesWon',
+                         'easyWins', 'mediumWins', 'hardWins',
+                         'bestEasySeconds', 'bestMediumSeconds', 'bestHardSeconds',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+  }
+}

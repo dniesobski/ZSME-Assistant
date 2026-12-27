@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "SudokuRanking": {
+      "title": "SudokuRanking",
+      "description": "Public player leaderboard entry for Sudoku (Easy/Medium/Hard). Contains no PII (no email or phone); scoped by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player. Must match document ID and request.auth.uid; immutable."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player nickname shown on the leaderboard (1..40 chars)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional public avatar URL from Google profile (<= 500 chars)."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Cumulative Sudoku points across all wins (0..10000000)."
+        },
+        "gamesWon": {
+          "type": "integer",
+          "description": "Total completed games (must equal easyWins + mediumWins + hardWins)."
+        },
+        "easyWins": {
+          "type": "integer",
+          "description": "Number of completed Easy puzzles (0..100000)."
+        },
+        "mediumWins": {
+          "type": "integer",
+          "description": "Number of completed Medium puzzles (0..100000)."
+        },
+        "hardWins": {
+          "type": "integer",
+          "description": "Number of completed Hard puzzles (0..100000)."
+        },
+        "bestEasySeconds": {
+          "type": "integer",
+          "description": "Optional fastest completion time on Easy in seconds (1..86400)."
+        },
+        "bestMediumSeconds": {
+          "type": "integer",
+          "description": "Optional fastest completion time on Medium in seconds (1..86400)."
+        },
+        "bestHardSeconds": {
+          "type": "integer",
+          "description": "Optional fastest completion time on Hard in seconds (1..86400)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written once via FieldValue.serverTimestamp(); immutable."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "totalScore",
+        "gamesWon",
+        "easyWins",
+        "mediumWins",
+        "hardWins",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/sudoku_rankings/{userId}": {
+      "schema": {
+        "$ref": "#/entities/SudokuRanking"
+      },
+      "description": "Shared Sudoku leaderboard entries keyed by Firebase Auth UID. Signed-in users can read the ranking and manage only their own entry."
+    }
+  }
+}

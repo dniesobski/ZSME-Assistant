@@ -13,6 +13,9 @@ sealed interface ZsmeRoute {
     data object Timetable : ZsmeRoute
 
     @Serializable
+    data object Sudoku : ZsmeRoute
+
+    @Serializable
     data object Messenger : ZsmeRoute
 
     @Serializable
