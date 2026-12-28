@@ -88,11 +88,13 @@ import com.example.sudoku.SudokuRankingRepository
 import com.example.sudoku.SudokuTab
 import com.example.sudoku.SudokuWinSummary
 import com.example.sudoku.attemptAutoSignIn
+import com.example.sudoku.ensureFirebaseInitialized
 import com.example.sudoku.onGoogleSignInClicked
 import com.example.sudoku.signOutGoogle
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 
 @Composable
@@ -105,19 +107,31 @@ fun SudokuScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
+    val isFirebaseReady = remember(context) { ensureFirebaseInitialized(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember(isFirebaseReady) {
+        mutableStateOf<FirebaseUser?>(
+            if (isFirebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var attemptedSilentSignIn by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) {
+            return@DisposableEffect onDispose {}
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        val auth = runCatching { Firebase.auth }.getOrNull()
+            ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { runCatching { auth.removeAuthStateListener(listener) } }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -133,54 +147,74 @@ fun SudokuScreen(
     }
 
     // Gentle silent auto sign-in once when user opens Ranking tab
-    LaunchedEffect(gameState.activeTab) {
-        if (gameState.activeTab == SudokuTab.RANKING && currentUser == null && !attemptedSilentSignIn) {
+    LaunchedEffect(gameState.activeTab, isFirebaseReady) {
+        if (isFirebaseReady &&
+            credentialManager != null &&
+            gameState.activeTab == SudokuTab.RANKING &&
+            currentUser == null &&
+            !attemptedSilentSignIn
+        ) {
             attemptedSilentSignIn = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
                 scope = scope,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = {
+                    currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                },
                 onUnauthenticated = {}
             )
         }
     }
 
     val startInteractiveSignIn = {
-        isSigningIn = true
-        authError = null
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = {
-                isSigningIn = false
-                currentUser = Firebase.auth.currentUser
-            },
-            onAuthError = { msg ->
-                isSigningIn = false
-                authError = msg
-            },
-            onAuthCancelled = {
-                isSigningIn = false
-            }
-        )
+        if (!isFirebaseReady) {
+            authError = "Ranking wymaga skonfigurowanego połączenia z Firebase."
+        } else if (credentialManager == null) {
+            authError = "Logowanie Google nie jest dostępne na tym urządzeniu."
+        } else {
+            isSigningIn = true
+            authError = null
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                scope = scope,
+                onAuthSuccess = {
+                    isSigningIn = false
+                    currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                },
+                onAuthError = { msg ->
+                    isSigningIn = false
+                    authError = msg
+                },
+                onAuthCancelled = {
+                    isSigningIn = false
+                }
+            )
+        }
     }
 
     val activeUid = currentUser?.uid
-    val rankingViewModel: SudokuRankingViewModel? = if (!activeUid.isNullOrBlank()) {
-        key(activeUid) {
-            val factory = remember(activeUid, context.applicationContext) {
-                viewModelFactory {
-                    addInitializer(SudokuRankingViewModel::class) {
-                        SudokuRankingViewModel(
-                            repository = SudokuRankingRepository(context.applicationContext),
-                            currentUserId = activeUid
-                        )
+    val rankingViewModel: SudokuRankingViewModel? = if (isFirebaseReady && !activeUid.isNullOrBlank()) {
+        val repo = remember(activeUid, context.applicationContext) {
+            runCatching { SudokuRankingRepository(context.applicationContext) }.getOrNull()
+        }
+        if (repo != null) {
+            key(activeUid) {
+                val factory = remember(activeUid, repo) {
+                    viewModelFactory {
+                        addInitializer(SudokuRankingViewModel::class) {
+                            SudokuRankingViewModel(
+                                repository = repo,
+                                currentUserId = activeUid
+                            )
+                        }
                     }
                 }
+                viewModel<SudokuRankingViewModel>(key = activeUid, factory = factory)
             }
-            viewModel<SudokuRankingViewModel>(key = activeUid, factory = factory)
+        } else {
+            null
         }
     } else {
         null
@@ -288,25 +322,34 @@ fun SudokuScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                if (rankingViewModel == null) {
-                    SudokuAuthGateCard(
-                        isLoading = isSigningIn,
-                        errorMessage = authError,
-                        onSignInClick = startInteractiveSignIn
-                    )
-                } else {
-                    SudokuRankingContent(
-                        rankingViewModel = rankingViewModel,
-                        fallbackDisplayName = currentUser?.displayName.orEmpty(),
-                        onSignOut = {
-                            signOutGoogle(
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onSignOutComplete = { currentUser = null }
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                when {
+                    !isFirebaseReady -> {
+                        SudokuRankingUnavailableCard()
+                    }
+                    currentUser == null -> {
+                        SudokuAuthGateCard(
+                            isLoading = isSigningIn,
+                            errorMessage = authError,
+                            onSignInClick = startInteractiveSignIn
+                        )
+                    }
+                    rankingViewModel == null -> {
+                        SudokuRankingUnavailableCard()
+                    }
+                    else -> {
+                        SudokuRankingContent(
+                            rankingViewModel = rankingViewModel,
+                            fallbackDisplayName = currentUser?.displayName.orEmpty(),
+                            onSignOut = {
+                                signOutGoogle(
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSignOutComplete = { currentUser = null }
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -516,7 +559,7 @@ private fun SudokuGameContent(
                     activeDigitHighlight = if (state.inputMode == SudokuInputMode.DIGIT_FIRST && !state.isEraserActive) {
                         state.selectedDigit
                     } else {
-                        state.selectedCellIndex?.let { state.cells[it].value }?.takeIf { it in 1..9 }
+                        state.selectedCellIndex?.let { state.cells.getOrNull(it)?.value }?.takeIf { it in 1..9 }
                     },
                     onCellTapped = onCellTapped,
                     modifier = Modifier.size(boardSize)
