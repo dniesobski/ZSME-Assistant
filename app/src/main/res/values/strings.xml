@@ -10,4 +10,5 @@
     <string name="notification_channel_desc">Powiadomienia o nowych zastępstwach z sekretariat.zsme.pl oraz zmianach na plan.zsme.pl dla Twojej klasy i grupy</string>
     <string name="mesh_notification_channel_name">Komunikator szkolny BLE</string>
     <string name="mesh_notification_channel_desc">Powiadomienia o nowych wiadomościach w sieci kratowej Bluetooth</string>
+    <string name="default_web_client_id" translatable="false">594806703061-dp966knrr7ed603pk6n9l8ctp0hcj8ar.apps.googleusercontent.com</string>
 </resources>
