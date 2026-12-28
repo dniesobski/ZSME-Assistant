@@ -16,11 +16,11 @@ jobs:
       - name: Pobranie kodu z repozytorium
         uses: actions/checkout@v4
 
-      - name: Konfiguracja środowiska Java 17
+      - name: Konfiguracja środowiska Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Konfiguracja Gradle w chmurze
         uses: gradle/actions/setup-gradle@v4
@@ -29,20 +29,65 @@ jobs:
 
       - name: Odtworzenie klucza .jks i budowanie Release APK
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+
           PROJECT_FILE=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::Nie znaleziono pliku settings.gradle(.kts) w repozytorium."
+            exit 1
+          fi
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           cd "$PROJECT_DIR"
 
-          # Odtwarza Twój plik klucza .jks w głównym folderze projektu
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > klucz_zsme.jks
+          # Sprawdzenie wymaganych sekretów GitHub
+          for SECRET_NAME in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!SECRET_NAME:-}" ]; then
+              echo "::error::Brak wymaganego sekretu GitHub: $SECRET_NAME (sprawdź Settings -> Secrets and variables -> Actions)."
+              exit 1
+            fi
+          done
+
+          KEYSTORE_FILE="$PWD/klucz_zsme.jks"
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+
+          # Odtwarza plik klucza .jks (usuwa BOM, spacje oraz znaki końca linii CR/LF)
+          CLEAN_B64=$(printf '%s' "$KEYSTORE_BASE64" | sed '1s/^\xEF\xBB\xBF//' | tr -d '[:space:]')
+          if ! printf '%s' "$CLEAN_B64" | base64 -d > "$KEYSTORE_FILE"; then
+            echo "::error::Nie udało się zdekodować KEYSTORE_BASE64. Wygeneruj sekret ponownie poleceniem: base64 -w 0 klucz_zsme.jks"
+            exit 1
+          fi
+
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Zdekodowany plik klucz_zsme.jks jest pusty."
+            exit 1
+          fi
+
+          # Weryfikacja poprawności pliku .jks, hasła i aliasu przed uruchomieniem Gradle
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null; then
+            echo "::error::Weryfikacja klucz_zsme.jks nie powiodła się. Sprawdź poprawność KEYSTORE_BASE64, KEYSTORE_PASSWORD oraz KEY_ALIAS."
+            exit 1
+          fi
+
+          # Akceptacja licencji Android SDK (wymagane m.in. przy automatycznym pobraniu SDK 36.1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
 
           # Buduje podpisaną wersję produkcyjną (Release)
-          gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/ZSMEAssist.apk"
+          gradle assembleRelease --stacktrace
+
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Nie znaleziono zbudowanego pliku APK: $APK_PATH"
+            exit 1
+          fi
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/ZSMEAssist.apk"
 
       - name: Publikacja najnowszego APK w GitHub Releases
         uses: softprops/action-gh-release@v2
