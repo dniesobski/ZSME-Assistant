@@ -102,7 +102,7 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     if (!ensureFirebaseInitialized(context)) {
         onAuthError("Brak konfiguracji Firebase w tej wersji aplikacji.")
@@ -133,8 +133,26 @@ fun onGoogleSignInClicked(
                 onAuthError("Nieoczekiwany typ poświadczenia logowania.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val rawMessage = e.message?.trim().orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled or dismissed: $rawMessage", e)
+            val isLikelyConfigError = rawMessage.contains("28444", ignoreCase = true) ||
+                rawMessage.contains("developer", ignoreCase = true) ||
+                rawMessage.contains("reauth", ignoreCase = true) ||
+                rawMessage.contains("sha", ignoreCase = true) ||
+                rawMessage.contains("certificate", ignoreCase = true) ||
+                rawMessage.contains("signature", ignoreCase = true) ||
+                rawMessage.contains("not configured", ignoreCase = true) ||
+                rawMessage.contains("insufficient", ignoreCase = true) ||
+                rawMessage.contains("10:", ignoreCase = true)
+            val diagnostic = when {
+                isLikelyConfigError ->
+                    "Logowanie przerwane przez usługi Google ($rawMessage). Dodaj odcisk SHA-1/SHA-256 klucza podpisującego APK w Firebase Console."
+                rawMessage.isNotBlank() ->
+                    "Logowanie zostało przerwane: $rawMessage"
+                else ->
+                    "Logowanie zostało przerwane przed zakończeniem. Jeśli używasz wersji Release APK, sprawdź czy odcisk SHA-1 klucza jest dodany w Firebase Console."
+            }
+            onAuthCancelled(diagnostic)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

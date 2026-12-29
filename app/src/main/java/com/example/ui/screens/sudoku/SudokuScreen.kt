@@ -187,8 +187,9 @@ fun SudokuScreen(
                     isSigningIn = false
                     authError = msg
                 },
-                onAuthCancelled = {
+                onAuthCancelled = { diagnostic ->
                     isSigningIn = false
+                    authError = diagnostic
                 }
             )
         }
@@ -553,14 +554,16 @@ private fun SudokuGameContent(
                     }
                 }
             } else {
+                val isDigitFirstBrush = state.inputMode == SudokuInputMode.DIGIT_FIRST && !state.isEraserActive
                 SudokuBoardGrid(
                     cells = state.cells,
                     selectedCellIndex = state.selectedCellIndex,
-                    activeDigitHighlight = if (state.inputMode == SudokuInputMode.DIGIT_FIRST && !state.isEraserActive) {
+                    activeDigitHighlight = if (isDigitFirstBrush) {
                         state.selectedDigit
                     } else {
                         state.selectedCellIndex?.let { state.cells.getOrNull(it)?.value }?.takeIf { it in 1..9 }
                     },
+                    highlightPencilNotes = isDigitFirstBrush,
                     onCellTapped = onCellTapped,
                     modifier = Modifier.size(boardSize)
                 )
@@ -710,6 +713,7 @@ private fun SudokuBoardGrid(
     cells: List<SudokuCell>,
     selectedCellIndex: Int?,
     activeDigitHighlight: Int?,
+    highlightPencilNotes: Boolean,
     onCellTapped: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -739,12 +743,19 @@ private fun SudokuBoardGrid(
                             selectedCellIndex != idx &&
                             SudokuEngine.isSameUnit(selectedCellIndex, idx)
                         val isMatchingDigit = activeDigitHighlight != null &&
-                            cell.value == activeDigitHighlight &&
-                            !isSelected
+                            cell.value == activeDigitHighlight
+                        val isMatchingNote = highlightPencilNotes &&
+                            activeDigitHighlight != null &&
+                            cell.value == 0 &&
+                            activeDigitHighlight in cell.notes
 
                         val cellBg = when {
-                            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             cell.isConflict -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                            highlightPencilNotes && isMatchingDigit ->
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
+                            isMatchingNote ->
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             isMatchingDigit -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                             isSameUnit -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                             else -> Color.Transparent
@@ -794,15 +805,17 @@ private fun SudokuBoardGrid(
                                 Text(
                                     text = cell.value.toString(),
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 19.sp,
+                                    fontSize = 23.sp,
                                     fontWeight = if (cell.isGiven) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = digitColor
+                                    color = digitColor,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             } else if (cell.notes.isNotEmpty()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(1.dp)
+                                        .padding(0.5.dp)
                                 ) {
                                     for (nr in 0 until 3) {
                                         Row(
@@ -819,20 +832,28 @@ private fun SudokuBoardGrid(
                                                         .fillMaxHeight()
                                                 ) {
                                                     if (noteNum in cell.notes) {
+                                                        val isActiveNote = noteNum == activeDigitHighlight
                                                         Text(
                                                             text = noteNum.toString(),
                                                             fontFamily = JetBrainsMonoFontFamily,
-                                                            fontSize = 7.5.sp,
-                                                            lineHeight = 8.sp,
-                                                            fontWeight = if (noteNum == activeDigitHighlight) {
-                                                                FontWeight.Bold
+                                                            fontSize = 9.5.sp,
+                                                            lineHeight = 10.sp,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            fontWeight = if (isActiveNote) {
+                                                                FontWeight.ExtraBold
                                                             } else {
-                                                                FontWeight.Normal
+                                                                FontWeight.Medium
                                                             },
-                                                            color = if (noteNum == activeDigitHighlight) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            color = when {
+                                                                isActiveNote && isMatchingNote ->
+                                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                                isActiveNote ->
+                                                                    MaterialTheme.colorScheme.primary
+                                                                isMatchingNote ->
+                                                                    MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f)
+                                                                else ->
+                                                                    MaterialTheme.colorScheme.onSurfaceVariant
                                                             }
                                                         )
                                                     }

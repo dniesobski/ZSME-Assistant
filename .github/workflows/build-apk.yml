@@ -68,10 +68,13 @@ jobs:
           fi
 
           # Weryfikacja poprawności pliku .jks, hasła i aliasu przed uruchomieniem Gradle
-          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null; then
+          if ! KEY_INFO=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>&1); then
             echo "::error::Weryfikacja klucz_zsme.jks nie powiodła się. Sprawdź poprawność KEYSTORE_BASE64, KEYSTORE_PASSWORD oraz KEY_ALIAS."
             exit 1
           fi
+          echo "=== Odciski certyfikatu Release (do dodania w Firebase Console) ==="
+          printf '%s\n' "$KEY_INFO" | grep -E "^\s*(SHA1|SHA256):" || true
+          echo "=================================================================="
 
           # Akceptacja licencji Android SDK (wymagane m.in. przy automatycznym pobraniu SDK 36.1)
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
